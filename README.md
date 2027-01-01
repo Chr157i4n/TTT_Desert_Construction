@@ -11,7 +11,7 @@ It offers a lot of Traitor-traps, which can only be used in the TTT_Gamemode.
 
 ## Building and releases
 
-Every push to `main` builds the map on a GitHub-hosted Linux runner and uploads
+Every push to `master` builds the map on a GitHub-hosted Linux runner and uploads
 the ZIP containing the BSP as a downloadable Actions artifact. Push a version
 tag such as `v1.0.0` to also publish that ZIP as a GitHub Release.
 No Steam credentials are needed; the workflow downloads the dedicated-server
