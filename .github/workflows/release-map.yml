@@ -150,20 +150,11 @@ jobs:
           PY
           mv "$packed_bsp" "$bsp_path"
 
-      - name: Package BSP
-        shell: bash
-        run: |
-          set -euo pipefail
-          map_name=ttt_desert_construction
-          bsp_path="$GITHUB_WORKSPACE/$map_name.bsp"
-          zip_path="$RUNNER_TEMP/$map_name-$GITHUB_REF_NAME.zip"
-          zip -j "$zip_path" "$bsp_path"
-
       - name: Upload build artifact
         uses: actions/upload-artifact@v4
         with:
           name: map-${{ github.ref_name }}
-          path: ${{ runner.temp }}/ttt_desert_construction-${{ github.ref_name }}.zip
+          path: ${{ github.workspace }}/ttt_desert_construction.bsp
           if-no-files-found: error
 
   publish-release:
@@ -173,11 +164,19 @@ jobs:
     permissions:
       contents: write
     steps:
-      - name: Download packaged BSP
+      - name: Download BSP
         uses: actions/download-artifact@v4
         with:
           name: map-${{ github.ref_name }}
           path: ${{ runner.temp }}/package
+
+      - name: Package BSP for release
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/package"
+          python3 -m zipfile -c "ttt_desert_construction-$GITHUB_REF_NAME.zip" \
+            ttt_desert_construction.bsp
 
       - name: Publish GitHub Release
         shell: bash
