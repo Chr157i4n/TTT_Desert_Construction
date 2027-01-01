@@ -1,0 +1,112 @@
+name: Build and release map
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Install game content and map compilers
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo dpkg --add-architecture i386
+          sudo apt-get update
+          sudo apt-get install --yes lib32gcc-s1 lib32stdc++6
+
+          steamcmd_dir="$RUNNER_TEMP/steamcmd"
+          gmod_dir="$RUNNER_TEMP/gmod"
+          css_dir="$RUNNER_TEMP/css"
+          tools_dir="$RUNNER_TEMP/tools"
+          mkdir -p "$steamcmd_dir" "$gmod_dir" "$css_dir" "$tools_dir"
+
+          curl --fail --location --silent --show-error \
+            https://steamcdn-a.akamaihd.net/client/installer/steamcmd_linux.tar.gz \
+            --output "$RUNNER_TEMP/steamcmd.tar.gz"
+          tar -xzf "$RUNNER_TEMP/steamcmd.tar.gz" -C "$steamcmd_dir"
+          chmod +x "$steamcmd_dir/steamcmd.sh"
+
+          "$steamcmd_dir/steamcmd.sh" +force_install_dir "$gmod_dir" +login anonymous +app_update 4020 validate +quit
+          "$steamcmd_dir/steamcmd.sh" +force_install_dir "$css_dir" +login anonymous +app_update 232330 validate +quit
+
+          gmod_game_dir="$gmod_dir/garrysmod"
+          css_game_dir="$css_dir/cstrike"
+          test -f "$gmod_game_dir/gameinfo.txt" || {
+            echo "Garry's Mod game files were not installed in $gmod_game_dir" >&2
+            exit 1
+          }
+          test -d "$css_game_dir" || {
+            echo "Counter-Strike: Source game files were not installed in $css_game_dir" >&2
+            exit 1
+          }
+
+          mkdir -p "$gmod_game_dir/cfg"
+          cat > "$gmod_game_dir/cfg/mount.cfg" <<EOF
+          "mountcfg"
+          {
+              "cstrike" "$css_game_dir"
+          }
+          EOF
+
+          tools_archive="$RUNNER_TEMP/toolsplusplus.tar.gz"
+          curl --fail --location --silent --show-error \
+            https://github.com/ficool2/misc_tools/releases/download/v1/tools%2B%2B_linux.tar.gz \
+            --output "$tools_archive"
+          echo "4190ed9b1644f8dab9d4d4b5e0c635e43d31a46a85d6ee6800a18e6d64489623  $tools_archive" \
+            | sha256sum --check
+          tar -xzf "$tools_archive" -C "$tools_dir"
+          compiler_dir="$tools_dir/tools++_linux"
+          chmod +x "$compiler_dir/vbsp++" "$compiler_dir/vvis++" "$compiler_dir/vrad++"
+
+      - name: Compile BSP
+        shell: bash
+        run: |
+          set -euo pipefail
+          gmod_game_dir="$RUNNER_TEMP/gmod/garrysmod"
+          compiler_dir="$RUNNER_TEMP/tools/tools++_linux"
+          map_name=ttt_desert_construction
+          vmf_path="$GITHUB_WORKSPACE/$map_name.vmf"
+          map_path="$GITHUB_WORKSPACE/$map_name"
+
+          test -f "$vmf_path" || {
+            echo "Map source not found: $vmf_path" >&2
+            exit 1
+          }
+
+          "$compiler_dir/vbsp++" -game "$gmod_game_dir" "$vmf_path"
+          "$compiler_dir/vvis++" -game "$gmod_game_dir" "$map_path"
+          "$compiler_dir/vrad++" -game "$gmod_game_dir" -final -both -staticproplighting -textureshadows -staticproppolys "$map_path"
+
+          bsp_path="$gmod_game_dir/maps/$map_name.bsp"
+          test -s "$bsp_path" || {
+            echo "The compiler did not produce a BSP file: $bsp_path" >&2
+            exit 1
+          }
+
+      - name: Package BSP
+        shell: bash
+        run: |
+          set -euo pipefail
+          map_name=ttt_desert_construction
+          bsp_path="$RUNNER_TEMP/gmod/garrysmod/maps/$map_name.bsp"
+          zip_path="$RUNNER_TEMP/$map_name-$GITHUB_REF_NAME.zip"
+          zip -j "$zip_path" "$bsp_path"
+          echo "RELEASE_ZIP=$zip_path" >> "$GITHUB_ENV"
+
+      - name: Publish GitHub Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" "$RELEASE_ZIP" \
+            --title "$GITHUB_REF_NAME" \
+            --generate-notes
