@@ -37,8 +37,25 @@ jobs:
           tar -xzf "$RUNNER_TEMP/steamcmd.tar.gz" -C "$steamcmd_dir"
           chmod +x "$steamcmd_dir/steamcmd.sh"
 
-          "$steamcmd_dir/steamcmd.sh" +force_install_dir "$gmod_dir" +login anonymous +app_update 4020 validate +quit
-          "$steamcmd_dir/steamcmd.sh" +force_install_dir "$css_dir" +login anonymous +app_update 232330 validate +quit
+          install_game() {
+            local app_id="$1" install_dir="$2"
+            for attempt in 1 2; do
+              echo "Installing Steam app $app_id (attempt $attempt/2)"
+              if "$steamcmd_dir/steamcmd.sh" +force_install_dir "$install_dir" \
+                +login anonymous +app_info_update 1 +app_info_print "$app_id" \
+                +app_update "$app_id" validate +quit; then
+                return 0
+              fi
+              echo "SteamCMD failed to install app $app_id (attempt $attempt/2)." >&2
+              if [ "$attempt" -eq 1 ]; then
+                sleep 10
+              fi
+            done
+            return 1
+          }
+
+          install_game 4020 "$gmod_dir"
+          install_game 232330 "$css_dir"
 
           gmod_game_dir="$gmod_dir/garrysmod"
           css_game_dir="$css_dir/cstrike"
@@ -88,7 +105,7 @@ jobs:
           "$compiler_dir/vvis++" -game "$gmod_game_dir" "$map_path"
           "$compiler_dir/vrad++" -game "$gmod_game_dir" -final -both -staticproplighting -textureshadows -staticproppolys "$map_path"
 
-          bsp_path="$gmod_game_dir/maps/$map_name.bsp"
+          bsp_path="$map_path.bsp"
           test -s "$bsp_path" || {
             echo "The compiler did not produce a BSP file: $bsp_path" >&2
             exit 1
@@ -99,16 +116,16 @@ jobs:
         run: |
           set -euo pipefail
           map_name=ttt_desert_construction
-          bsp_path="$RUNNER_TEMP/gmod/garrysmod/maps/$map_name.bsp"
+          bsp_path="$GITHUB_WORKSPACE/$map_name.bsp"
           zip_path="$RUNNER_TEMP/$map_name-$GITHUB_REF_NAME.zip"
           zip -j "$zip_path" "$bsp_path"
-          echo "RELEASE_ZIP=$zip_path" >> "$GITHUB_ENV"
 
       - name: Upload build artifact
         uses: actions/upload-artifact@v4
         with:
           name: map-${{ github.ref_name }}
           path: ${{ runner.temp }}/ttt_desert_construction-${{ github.ref_name }}.zip
+          if-no-files-found: error
 
   publish-release:
     if: startsWith(github.ref, 'refs/tags/v')
