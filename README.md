@@ -19,3 +19,14 @@ game files and the standalone map compilers.
 
 The map uses Counter-Strike: Source materials. Players need the corresponding
 game content mounted in Garry's Mod to see those materials correctly.
+
+## Radio music
+
+The following tracks are distributed under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)
+and are packed into the BSP by the build workflow:
+
+- [Virtual Rush](https://opengameart.org/content/virtual-rush) by Vitalezzz
+- [Specular City](https://opengameart.org/content/specular-city) by Vitalezzz
+- [Chase!](https://opengameart.org/content/chase) by Wolfgang_
+- [Electronic Synth](https://opengameart.org/content/electronic-synth) by Alex McCulloch
+- [Plains of Luminescence](https://opengameart.org/content/plains-of-luminescence) by Vitalezzz

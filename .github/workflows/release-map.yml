@@ -84,7 +84,7 @@ jobs:
             | sha256sum --check
           tar -xzf "$tools_archive" -C "$tools_dir"
           compiler_dir="$tools_dir/tools++_linux"
-          chmod +x "$compiler_dir/vbsp++" "$compiler_dir/vvis++" "$compiler_dir/vrad++"
+          chmod +x "$compiler_dir/vbsp++" "$compiler_dir/vvis++" "$compiler_dir/vrad++" "$compiler_dir/packer++"
 
       - name: Compile BSP
         shell: bash
@@ -110,6 +110,45 @@ jobs:
             echo "The compiler did not produce a BSP file: $bsp_path" >&2
             exit 1
           }
+
+      - name: Pack radio music into BSP
+        shell: bash
+        run: |
+          set -euo pipefail
+          bsp_path="$GITHUB_WORKSPACE/ttt_desert_construction.bsp"
+          packed_bsp="$RUNNER_TEMP/ttt_desert_construction-packed.bsp"
+          file_list="$RUNNER_TEMP/radio-music-files.txt"
+          pak_zip="$RUNNER_TEMP/radio-music-pak.zip"
+          packer="$RUNNER_TEMP/tools/tools++_linux/packer++"
+
+          : > "$file_list"
+          for track in virtual_rush specular_city chase electronic_synth plains_of_luminescence; do
+            relative_path="sound/music/$track.mp3"
+            source_path="$GITHUB_WORKSPACE/$relative_path"
+            test -s "$source_path" || {
+              echo "Radio track not found: $source_path" >&2
+              exit 1
+            }
+            printf '%s\n%s\n' "$relative_path" "$source_path" >> "$file_list"
+          done
+
+          "$packer" -addorupdatelist "$bsp_path" "$file_list" "$packed_bsp"
+          "$packer" -extract "$packed_bsp" "$pak_zip"
+          python3 - "$file_list" "$pak_zip" <<'PY'
+          import hashlib
+          import pathlib
+          import sys
+          import zipfile
+
+          lines = pathlib.Path(sys.argv[1]).read_text().splitlines()
+          with zipfile.ZipFile(sys.argv[2]) as pak:
+              for name, source in zip(lines[::2], lines[1::2]):
+                  expected = hashlib.sha256(pathlib.Path(source).read_bytes()).digest()
+                  actual = hashlib.sha256(pak.read(name)).digest()
+                  if actual != expected:
+                      raise ValueError(f"Incorrect BSP sound content: {name}")
+          PY
+          mv "$packed_bsp" "$bsp_path"
 
       - name: Package BSP
         shell: bash
